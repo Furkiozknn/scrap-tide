@@ -10,6 +10,14 @@ const eu = new THREE.Euler(), qu = new THREE.Quaternion(), ps = new THREE.Vector
 const sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]], cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
 export const unit = p => { const l = Math.hypot(p[0], p[1], p[2]) || 1; return [p[0] / l, p[1] / l, p[2] / l]; };
 
+// For every corner the first one that carries the same data. `W` are 32-bit views, `S` how many words of each belong to a corner.
+export function firsts(n, W, S) {
+  let m = 16; while (m < n * 2) m *= 2; const T = new Int32Array(m).fill(-1), F = new Uint32Array(n); m--;
+  for (let i = 0; i < n; i++) { let h = 0; for (let w = 0; w < W.length; w++) for (let k = 0; k < S[w]; k++) { h = Math.imul(h ^ W[w][i * S[w] + k], 0x9e3779b1); h ^= h >>> 15; } h &= m;
+    for (; ; h = h + 1 & m) { const j = T[h]; if (j < 0) { T[h] = i; F[i] = i; break; } let eq = true; for (let w = 0; eq && w < W.length; w++) for (let k = 0; k < S[w]; k++) if (W[w][i * S[w] + k] !== W[w][j * S[w] + k]) { eq = false; break; } if (eq) { F[i] = j; break; } } }
+  return F;
+}
+
 export class Kit {
   constructor(seed = 1) { this.n = 0; this.t = 0; this.grow(6000, 12000); this.m = new THREE.Matrix4(); this.st = []; this.bone = 0; this.r = rng(seed); this.d = { c: 0x888888, m: 0, g: 0, k: 0, v: .06 }; }
   grow(v, i) { const up = (o, T, n) => { const q = new T(n); if (o) q.set(o); return q; }; this.vc = v; this.ic = i; this.p = up(this.p, Float32Array, v * 3); this.q = up(this.q, Float32Array, v * 3); this.c = up(this.c, Float32Array, v * 4); this.x = up(this.x, Float32Array, v * 4); this.b = up(this.b, Uint8Array, v); this.i = up(this.i, Uint32Array, i); }
@@ -88,10 +96,14 @@ export class Kit {
   mark(name) { (this.marks = this.marks || []).push([name, this.t]); return this; }
   get tris() { return this.t / 3; }
   build() {
-    const g = new THREE.BufferGeometry(), n = this.n, N = new Int8Array(n * 4), C = new Uint8Array(n * 4), X = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { N[i * 4 + k] = Math.round(this.q[i * 3 + k] * 127); C[i * 4 + k] = Math.round(Math.sqrt(clamp(this.c[i * 4 + k])) * 255); X[i * 4 + k] = Math.round(clamp(this.x[i * 4 + k]) * 255); } C[i * 4 + 3] = Math.round(clamp(this.c[i * 4 + 3]) * 255); X[i * 4 + 3] = Math.round(this.x[i * 4 + 3] * 255); }
-    g.setAttribute('position', new THREE.BufferAttribute(this.p.slice(0, n * 3), 3)); g.setAttribute('aN', new THREE.BufferAttribute(N, 4, true)); g.setAttribute('aC', new THREE.BufferAttribute(C, 4, true)); g.setAttribute('aX', new THREE.BufferAttribute(X, 4, true)); g.setAttribute('aB', new THREE.BufferAttribute(this.b.slice(0, n), 1)); g.setIndex(new THREE.BufferAttribute(this.i.slice(0, this.t), 1)); return g;
+    const g = new THREE.BufferGeometry(), n = this.n, P = this.p.slice(0, n * 3), N = new Int8Array(n * 4), C = new Uint8Array(n * 4), X = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) { N[i * 4 + k] = Math.round(this.q[i * 3 + k] * 127); C[i * 4 + k] = Math.round(Math.sqrt(clamp(this.c[i * 4 + k])) * 255); X[i * 4 + k] = Math.round(clamp(this.x[i * 4 + k]) * 255); } C[i * 4 + 3] = Math.round(clamp(this.c[i * 4 + 3]) * 255); X[i * 4 + 3] = Math.round(this.x[i * 4 + 3] * 255); }
+    const wd = a => new Int32Array(a.buffer, a.byteOffset, a.byteLength >> 2), B = Int32Array.from(this.b.subarray(0, n)), F = firsts(n, [wd(this.p), wd(N), wd(C), wd(X), B], [3, 1, 1, 1, 1]), to = new Uint32Array(n); let m = 0; for (let i = 0; i < n; i++) if (F[i] === i) { to[i] = m; if (m < i) { P.copyWithin(m * 3, i * 3, i * 3 + 3); N.copyWithin(m * 4, i * 4, i * 4 + 4); C.copyWithin(m * 4, i * 4, i * 4 + 4); X.copyWithin(m * 4, i * 4, i * 4 + 4); B[m] = B[i]; } m++; } else to[i] = to[F[i]];
+    const I = this.i.slice(0, this.t); for (let i = 0; i < I.length; i++) I[i] = to[I[i]]; g.setAttribute('position', new THREE.BufferAttribute(P.slice(0, m * 3), 3)); g.setAttribute('aN', new THREE.BufferAttribute(N.slice(0, m * 4), 4, true)); g.setAttribute('aC', new THREE.BufferAttribute(C.slice(0, m * 4), 4, true)); g.setAttribute('aX', new THREE.BufferAttribute(X.slice(0, m * 4), 4, true)); g.setAttribute('aB', new THREE.BufferAttribute(Uint8Array.from(B.subarray(0, m)), 1)); g.setIndex(new THREE.BufferAttribute(I, 1)); return g;
   }
 }
+
+// The shadow map only needs places and bones: the same triangles over far fewer corners.
+export function bare(g) { const p = g.attributes.position, b = g.attributes.aB, F = firsts(p.count, [new Int32Array(p.array.buffer, p.array.byteOffset, p.array.length), b.array], [3, 1]), q = new THREE.BufferGeometry(); q.setAttribute('position', p); q.setAttribute('aB', b); q.setIndex(new THREE.BufferAttribute(g.index.array.map(i => F[i]), 1)); return q; }
 
 // ---- soft shapes: signed distance fields turned into smooth meshes (surface nets) ----
 export const smin = (p, q, k) => { const h = Math.max(k - Math.abs(p - q), 0) / k; return Math.min(p, q) - h * h * k * .25; }, smax = (p, q, k) => -smin(-p, -q, k);
