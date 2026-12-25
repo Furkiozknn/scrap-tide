@@ -14,7 +14,18 @@ export function makeGlass(scene, small) {
   const mk = (a, tint) => shader({ ...blendMix, uniforms: { ...U, uA: { value: a }, uT: { value: tint } }, vertexShader: 'varying vec3 vN, vV; void main() { vN = normal; vV = (cameraPosition - position) * .05; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
     fragmentShader: COMMON + `varying vec3 vN, vV; uniform float uA; uniform vec3 uT; void main() { float g = dot(vN, vV); if (g * g > .31 * dot(vV, vV) * dot(vN, vN)) discard; vec3 N = normalize(vN), V = normalize(vV); float f = 1. - abs(dot(N, V)), e = smoothstep(.70, 1., f); e *= e * e; vec3 H = normalize(uKey + V); float s = pow(abs(dot(N, H)), 260.) * smoothstep(.45, .85, f); vec3 c = uT * (uSky * .55 + uRimC * .35 + .06) * e * uA + (uKeyC * .4 + .1) * s * .22 * uA; float a = e * uA * .2; if (a < .003 && s < .01) discard; gl_FragColor = vec4(tone(c), a); }` });
   const g1 = shell(OUTER, small ? 40 : 72), g2 = shell(INNER, small ? 36 : 60), add = (g, m, side, o) => { const q = m.clone(); q.uniforms = m.uniforms; q.side = side; const h = new THREE.Mesh(g, q); h.renderOrder = o; h.frustumCulled = false; h.matrixAutoUpdate = false; scene.add(h); return h; };
-  const m1 = mk(.85, V(.9, 1, 1.05)), m2 = mk(.34, V(.75, .98, 1)); return [add(g1, m1, THREE.BackSide, 4), add(g2, m2, THREE.BackSide, 5), add(g2, m2, THREE.FrontSide, 41), add(g1, m1, THREE.FrontSide, 42)];
+  const m1 = mk(.85, V(.9, 1, 1.05)), m2 = mk(.34, V(.75, .98, 1)); const R1 = rims(g1), R2 = rims(g2), at = V(1e9, 0, 0); return { m: [add(g1, m1, THREE.BackSide, 4), add(g2, m2, THREE.BackSide, 5), add(g2, m2, THREE.FrontSide, 41), add(g1, m1, THREE.FrontSide, 42)], eye(p) { if (p.distanceToSquared(at) < SLACK * SLACK) return; at.copy(p); R1(p); R2(p); } };
+}
+// The shader throws away all glass that faces the eye, which is most of it. Triangles that would vanish completely are not even sent:
+// a corner is `clear` when nothing in the triangles around it can reach the angle where glass starts to show (g * g = .31, 56 degrees).
+const SLACK = .3;   // how far the eye may move before the choice is made again
+function rims(g) {
+  const p = g.attributes.position.array, q = g.attributes.normal.array, I = g.index.array.slice(), n = p.length / 3, A = new Float32Array(n), E = new Float32Array(n), ok = new Uint8Array(n), out = g.index; out.setUsage(THREE.DynamicDrawUsage);
+  for (let t = 0; t < I.length; t += 3) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const i = I[t + a] * 3, j = I[t + b] * 3; A[i / 3] = Math.max(A[i / 3], Math.acos(clamp((q[i] * q[j] + q[i + 1] * q[j + 1] + q[i + 2] * q[j + 2]) / (Math.hypot(q[i], q[i + 1], q[i + 2]) * Math.hypot(q[j], q[j + 1], q[j + 2]) || 1), -1, 1))); E[i / 3] = Math.max(E[i / 3], Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1], p[i + 2] - p[j + 2])); }
+  const lim = Math.acos(Math.sqrt(.31)) - .02; return e => {
+    for (let i = 0; i < n; i++) { const x = e.x - p[i * 3], y = e.y - p[i * 3 + 1], z = e.z - p[i * 3 + 2], l = Math.sqrt(x * x + y * y + z * z), s = (E[i] + SLACK) / l, w = lim - A[i] - s * (1 + s * s); ok[i] = s < .5 && w > 0 && Math.abs(q[i * 3] * x + q[i * 3 + 1] * y + q[i * 3 + 2] * z) > l * Math.cos(w) ? 1 : 0; }
+    const O = out.array; let m = 0; for (let t = 0; t < I.length; t += 3) { const a = I[t], b = I[t + 1], c = I[t + 2]; if (ok[a] || ok[b] || ok[c]) continue; O[m++] = a; O[m++] = b; O[m++] = c; } g.setDrawRange(0, m); out.clearUpdateRanges(); out.addUpdateRange(0, m); out.needsUpdate = true;
+  };
 }
 // Cork and collar are ordinary solids.
 export function cork(k) {
