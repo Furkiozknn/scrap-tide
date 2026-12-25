@@ -18,7 +18,7 @@ export function begin(n) { const s = Run.sim; s.start(n); keep(); tideLook(n); u
 function keep() { const s = Run.sim; save.run = s && s.tide > 1 ? { diff: s.diff, tide: s.tide, up: { ...s.up }, hp: s.hp, score: s.score, sunk: s.sunk, fuel: Math.round(s.fuel) } : null; writeSave(); }
 function tideLook(n) { const k = n <= TIDES ? n : 1 + (n - 1) % 6; Run.mood = MOODS[k]; setMood(Run.mood, 2.4); Run.storm = Run.mood === 'storm' ? 1 : 0; Run.swell = Run.storm ? 1.75 : k === 6 ? 1.35 : 1; au.mood(n, Run.mood); }
 export function leave() { Run.on = false; Run.sim = null; W.ship.off = 0; W.ship.heli.goal = null; W.har.gateT = 0; W.har.angerT = 0; W.ship.sink = 0; Run.storm = 0; Run.swell = 1; Run.slow = 1; Run.slowT = Run.endT = 0; Run.end = ''; Run.hold = null; Run.later.length = Run.thrown.length = Run.drops.length = 0; W.fleet.begin(); W.fleet.end(); }
-export function retry() { const s = Run.sim; W.ship.sink = 0; Run.thrown.length = 0; s.retry(); keep(); tideLook(s.tide); ui.hud(s); ui.tide(s.tide, s); go('game', 1); }
+export function retry() { const s = Run.sim; W.ship.sink = 0; Run.thrown.length = Run.later.length = 0; Run.endT = Run.slowT = 0; Run.end = ''; Run.slow = 1; s.retry(); keep(); tideLook(s.tide); ui.hud(s); ui.tide(s.tide, s); go('game', 1); }
 
 // ---- aiming ----
 export function toScreen(x, y, z) { v.set(x, y, z).project(W.cam); return [(v.x * .5 + .5) * cam.w, (.5 - v.y * .5) * cam.h, v.z]; }
